@@ -51,14 +51,24 @@ def ask_date() -> date:
             print("예: 2026-06-15 형식으로 입력해 주세요.")
 
 
+def ask_dew_point(temperature_c: float) -> float:
+    default = min(7, temperature_c)
+    while True:
+        dew_point_c = ask_number("이슬점 °C", -30, 30, default)
+        if dew_point_c <= temperature_c:
+            return dew_point_c
+        print("이슬점은 기온보다 높을 수 없습니다. 기온 이하로 입력해 주세요.")
+
+
 def ask_weather() -> dict:
     print("날씨 입력 (단위에 맞춰 입력, 빈칸은 안내된 기본값 사용)")
+    temperature_c = ask_number("기온 °C", -20, 40, 15)
     return {
-        "temperature_c": ask_number("기온 °C", -20, 40, 15),
+        "temperature_c": temperature_c,
         "humidity_pct": ask_number("습도 %", 0, 100, 60),
         "wind_speed_mps": ask_number("풍속 m/s", 0, 20, 2),
         "visibility_10m": ask_number("가시거리 10m 단위", 0, 2000, 1000),
-        "dew_point_c": ask_number("이슬점 °C", -30, 30, 7),
+        "dew_point_c": ask_dew_point(temperature_c),
         "solar_radiation_mj": ask_number("일사량 MJ/m²", 0, 4, 0.5),
         "rainfall_mm": ask_number("강수량 mm", 0, 100, 0),
         "snowfall_cm": ask_number("적설량 cm", 0, 30, 0),
