@@ -130,9 +130,15 @@ def main() -> None:
     bundle = joblib.load(MODEL_PATH)
     metrics = bundle["metrics"]
     print("따릉이 기상 기반 수요 플래너")
-    print(f"사용 모델: {bundle['model_name']} (무작위 평가 R² {metrics['r2']:.3f})")
+    print(
+        f"사용 모델: {bundle['model_name']} "
+        f"(무작위 평가 WAPE 예측률 {metrics['forecast_accuracy_pct']:.1f}%, R² {metrics['r2']:.3f})"
+    )
     temporal = bundle["temporal_metrics"]
-    print(f"시간순 확인 R²: {temporal['r2']:.3f}; 수요 추세가 달라지면 성능이 낮아질 수 있습니다.")
+    print(
+        f"시간순 확인 WAPE 예측률: {temporal['forecast_accuracy_pct']:.1f}%, "
+        f"R²: {temporal['r2']:.3f}; 수요 추세가 달라지면 성능이 낮아질 수 있습니다."
+    )
     print("자료 범위: 2017-12~2018-11의 서울 전체 시간별 대여량")
     print("날씨는 사용자가 입력합니다. 실시간 예보나 대여소별 재고를 조회하지 않습니다.")
     while True:

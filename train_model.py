@@ -50,6 +50,19 @@ def build_pipeline(estimator) -> Pipeline:
     return Pipeline([("preprocess", preprocess), ("model", estimator)])
 
 
+def regression_metrics(actual, predicted) -> dict[str, float]:
+    actual = np.asarray(actual, dtype=float)
+    predicted = np.asarray(predicted, dtype=float)
+    wape = float(np.abs(actual - predicted).sum() / np.abs(actual).sum())
+    return {
+        "r2": float(r2_score(actual, predicted)),
+        "mae": float(mean_absolute_error(actual, predicted)),
+        "rmse": float(mean_squared_error(actual, predicted) ** 0.5),
+        "wape": wape,
+        "forecast_accuracy_pct": float((1 - wape) * 100),
+    }
+
+
 def main() -> None:
     raw = load_data()
     x, y = prepare_training_frame(raw)
@@ -73,20 +86,19 @@ def main() -> None:
     results = {}
     best_name = None
     best_estimator = None
-    best_r2 = float("-inf")
+    best_accuracy = float("-inf")
     for name, estimator in candidates.items():
         pipeline = build_pipeline(estimator)
         pipeline.fit(x_train, y_train)
         predictions = pipeline.predict(x_test).clip(min=0)
-        metrics = {
-            "r2": float(r2_score(y_test, predictions)),
-            "mae": float(mean_absolute_error(y_test, predictions)),
-            "rmse": float(mean_squared_error(y_test, predictions) ** 0.5),
-        }
+        metrics = regression_metrics(y_test, predictions)
         results[name] = metrics
-        print(f"{name}: R²={metrics['r2']:.4f}, MAE={metrics['mae']:.1f}, RMSE={metrics['rmse']:.1f}")
-        if metrics["r2"] > best_r2:
-            best_name, best_estimator, best_r2 = name, clone(estimator), metrics["r2"]
+        print(
+            f"{name}: WAPE 예측률={metrics['forecast_accuracy_pct']:.2f}%, "
+            f"R²={metrics['r2']:.4f}, MAE={metrics['mae']:.1f}, RMSE={metrics['rmse']:.1f}"
+        )
+        if metrics["forecast_accuracy_pct"] > best_accuracy:
+            best_name, best_estimator, best_accuracy = name, clone(estimator), metrics["forecast_accuracy_pct"]
 
     # A second check tests whether a model trained on earlier dates transfers to later dates.
     dates = pd.to_datetime(raw["Date"], format="%d/%m/%Y")
@@ -96,15 +108,14 @@ def main() -> None:
     temporal_model = build_pipeline(clone(best_estimator))
     temporal_model.fit(x.loc[time_train_idx], y.loc[time_train_idx])
     temporal_predictions = np.maximum(0, temporal_model.predict(x.loc[time_test_idx]))
-    temporal_metrics = {
-        "r2": float(r2_score(y.loc[time_test_idx], temporal_predictions)),
-        "mae": float(mean_absolute_error(y.loc[time_test_idx], temporal_predictions)),
-        "rmse": float(mean_squared_error(y.loc[time_test_idx], temporal_predictions) ** 0.5),
+    temporal_metrics = regression_metrics(y.loc[time_test_idx], temporal_predictions)
+    temporal_metrics.update({
         "train_through": str(dates.loc[time_train_idx[-1]].date()),
         "test_from": str(dates.loc[time_test_idx[0]].date()),
-    }
+    })
     print(
         "시간순 확인(앞 80% 학습, 뒤 20% 평가): "
+        f"WAPE 예측률={temporal_metrics['forecast_accuracy_pct']:.2f}%, "
         f"R²={temporal_metrics['r2']:.4f}, MAE={temporal_metrics['mae']:.1f}, "
         f"RMSE={temporal_metrics['rmse']:.1f}"
     )
@@ -121,13 +132,23 @@ def main() -> None:
             "features": FEATURES,
             "metrics": results[best_name],
             "temporal_metrics": temporal_metrics,
+            "accuracy_definition": "forecast_accuracy_pct = 100 * (1 - WAPE); WAPE = sum(abs(actual - predicted)) / sum(abs(actual))",
+            "rubric_threshold_pct": 80,
+            "selection_metric": "forecast_accuracy_pct on fixed random 80/20 comparison split",
             "evaluation": "random holdout for model comparison; separate chronological holdout for drift check",
         },
         MODEL_PATH,
     )
     METRICS_PATH.write_text(
         json.dumps(
-            {"selected_model": best_name, "random_holdout": results, "temporal_holdout": temporal_metrics},
+            {
+                "selected_model": best_name,
+                "random_holdout": results,
+                "temporal_holdout": temporal_metrics,
+                "accuracy_definition": "forecast_accuracy_pct = 100 * (1 - WAPE); WAPE = sum(abs(actual - predicted)) / sum(abs(actual))",
+                "rubric_threshold_pct": 80,
+                "selection_metric": "forecast_accuracy_pct on fixed random 80/20 comparison split",
+            },
             ensure_ascii=False,
             indent=2,
         ),
