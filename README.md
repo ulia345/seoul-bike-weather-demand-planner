@@ -23,7 +23,7 @@ python train_model.py
 python app.py
 ```
 
-Windows PowerShell에서는 가상환경 활성화 명령을 `..\.venv\Scripts\Activate.ps1`로 바꾸면 됩니다.
+Windows PowerShell에서는 가상환경 활성화 명령을 `.\.venv\Scripts\Activate.ps1`로 바꾸면 됩니다.
 
 `analyze_data.py`는 자료 기간, 결측값, 시간대·계절별 평균 대여량, 날씨와 수요의 상관관계를 JSON으로 저장합니다. `train_model.py`는 `data/seoul_bike.zip`에서 CSV를 읽고 선형 회귀, 결정 트리, 랜덤 포레스트, 그래디언트 부스팅 모델을 비교합니다. R², MAE, RMSE를 기록하고 가장 높은 R²를 낸 파이프라인을 전체 자료로 다시 학습해 `artifacts/bike_demand_model.joblib`로 저장합니다.
 
