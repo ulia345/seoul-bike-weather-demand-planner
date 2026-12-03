@@ -51,6 +51,22 @@ def ask_date() -> date:
             print("예: 2026-06-15 형식으로 입력해 주세요.")
 
 
+def warn_if_outside_training_period(day: date, bundle: dict) -> None:
+    start_date = bundle.get("training_start_date")
+    end_date = bundle.get("training_end_date")
+    if start_date is None or end_date is None:
+        print("모델에 학습 기간 정보가 없습니다. 날짜 범위 확인을 위해 `python train_model.py`로 다시 학습해 주세요.")
+        return
+
+    start = date.fromisoformat(start_date)
+    end = date.fromisoformat(end_date)
+    if day < start or day > end:
+        print(
+            f"경고: 입력 날짜는 모델 학습 기간 "
+            f"({start.isoformat()}~{end.isoformat()}) 밖입니다. 예측은 계속 진행합니다."
+        )
+
+
 def ask_dew_point(temperature_c: float) -> float:
     default = min(7, temperature_c)
     while True:
@@ -88,6 +104,7 @@ def show_result(value: float) -> None:
 
 def forecast_one(bundle: dict) -> None:
     day = ask_date()
+    warn_if_outside_training_period(day, bundle)
     hour = ask_integer("예측할 시간 (0~23)", 0, 23)
     weather = ask_weather()
     holiday, functioning = ask_calendar_flags()
@@ -96,6 +113,7 @@ def forecast_one(bundle: dict) -> None:
 
 def recommend_hour(bundle: dict) -> None:
     day = ask_date()
+    warn_if_outside_training_period(day, bundle)
     start = ask_integer("비교 시작 시간 (0~23)", 0, 23)
     end = ask_integer(f"비교 종료 시간 ({start}~23)", start, 23)
     weather = ask_weather()
@@ -109,6 +127,7 @@ def recommend_hour(bundle: dict) -> None:
 
 def weather_impact(bundle: dict) -> None:
     day = ask_date()
+    warn_if_outside_training_period(day, bundle)
     hour = ask_integer("예측할 시간 (0~23)", 0, 23)
     weather = ask_weather()
     holiday, functioning = ask_calendar_flags()

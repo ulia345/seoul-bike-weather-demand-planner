@@ -132,6 +132,8 @@ def main() -> None:
             "features": FEATURES,
             "metrics": results[best_name],
             "temporal_metrics": temporal_metrics,
+            "training_start_date": dates.min().date().isoformat(),
+            "training_end_date": dates.max().date().isoformat(),
             "accuracy_definition": "forecast_accuracy_pct = 100 * (1 - WAPE); WAPE = sum(abs(actual - predicted)) / sum(abs(actual))",
             "rubric_threshold_pct": 80,
             "selection_metric": "forecast_accuracy_pct on fixed random 80/20 comparison split",
