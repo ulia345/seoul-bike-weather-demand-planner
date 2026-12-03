@@ -14,7 +14,7 @@ from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import TimeSeriesSplit
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeRegressor
@@ -63,19 +63,50 @@ def regression_metrics(actual, predicted) -> dict[str, float]:
     }
 
 
+def recursive_horizon_metrics(model, x_test, y_all, holdout_start: int,
+                              horizon_hours: int) -> dict[str, float]:
+    """Score short recursive forecasts, holding entered weather constant per block."""
+    weather_columns = [
+        "temperature_c", "humidity_pct", "wind_speed_mps", "visibility_10m",
+        "dew_point_c", "solar_radiation_mj", "rainfall_mm", "snowfall_cm",
+    ]
+    predictions = np.zeros(len(x_test), dtype=float)
+    for offset in range(horizon_hours):
+        indices = np.arange(offset, len(x_test), horizon_hours)
+        if not len(indices):
+            continue
+        block_starts = indices - offset
+        rows = x_test.iloc[indices].copy()
+        weather = x_test.iloc[block_starts][weather_columns].to_numpy()
+        rows.loc[:, weather_columns] = weather
+        if offset == 0:
+            previous_counts = y_all.iloc[holdout_start + indices - 1].to_numpy()
+        else:
+            previous_counts = predictions[indices - 1]
+        rows.loc[:, "rental_count_previous_hour"] = previous_counts
+        predictions[indices] = np.maximum(0, model.predict(rows))
+    return regression_metrics(y_all.iloc[holdout_start:], predictions)
+
+
 def main() -> None:
     raw = load_data()
     x, y = prepare_training_frame(raw)
-    x_train, x_test, y_train, y_test = train_test_split(
-        x, y, test_size=0.2, random_state=42, shuffle=True
-    )
+    x = x.reset_index(drop=True)
+    y = y.reset_index(drop=True)
+    timestamps = (
+        pd.to_datetime(raw["Date"], format="%d/%m/%Y")
+        + pd.to_timedelta(raw["Hour"], unit="h")
+    ).sort_values(kind="stable").iloc[1:].reset_index(drop=True)
+    holdout_start = int(len(x) * 0.8)
+    x_development, y_development = x.iloc[:holdout_start], y.iloc[:holdout_start]
+    x_test, y_test = x.iloc[holdout_start:], y.iloc[holdout_start:]
 
     candidates = {
         "선형 회귀": LinearRegression(),
         "결정 트리 기본": DecisionTreeRegressor(random_state=42),
         "결정 트리 조정": DecisionTreeRegressor(max_depth=14, min_samples_leaf=4, random_state=42),
         "랜덤 포레스트": RandomForestRegressor(
-            n_estimators=180, max_depth=18, min_samples_leaf=2, max_features=0.9,
+            n_estimators=220, max_depth=24, min_samples_leaf=2, max_features=0.9,
             random_state=42, n_jobs=-1,
         ),
         "그래디언트 부스팅": GradientBoostingRegressor(
@@ -83,44 +114,74 @@ def main() -> None:
         ),
     }
 
+    cv = TimeSeriesSplit(n_splits=3)
     results = {}
     best_name = None
     best_estimator = None
-    best_accuracy = float("-inf")
+    best_wape = float("inf")
     for name, estimator in candidates.items():
-        pipeline = build_pipeline(estimator)
-        pipeline.fit(x_train, y_train)
-        predictions = pipeline.predict(x_test).clip(min=0)
-        metrics = regression_metrics(y_test, predictions)
-        results[name] = metrics
+        fold_metrics = []
+        for train_indices, validation_indices in cv.split(x_development):
+            pipeline = build_pipeline(clone(estimator))
+            pipeline.fit(
+                x_development.iloc[train_indices],
+                y_development.iloc[train_indices],
+            )
+            predictions = np.maximum(
+                0,
+                pipeline.predict(x_development.iloc[validation_indices]),
+            )
+            fold_metrics.append(
+                regression_metrics(y_development.iloc[validation_indices], predictions)
+            )
+        mean_wape = float(np.mean([item["wape"] for item in fold_metrics]))
+        results[name] = {
+            "fold_wape": [item["wape"] for item in fold_metrics],
+            "mean_wape": mean_wape,
+            "mean_forecast_accuracy_pct": float((1 - mean_wape) * 100),
+        }
         print(
-            f"{name}: WAPE 예측률={metrics['forecast_accuracy_pct']:.2f}%, "
-            f"R²={metrics['r2']:.4f}, MAE={metrics['mae']:.1f}, RMSE={metrics['rmse']:.1f}"
+            f"{name}: 과거 날짜순 검증 평균 WAPE 예측률="
+            f"{results[name]['mean_forecast_accuracy_pct']:.2f}% "
+            f"(평균 WAPE={mean_wape:.4f})"
         )
-        if metrics["forecast_accuracy_pct"] > best_accuracy:
-            best_name, best_estimator, best_accuracy = name, clone(estimator), metrics["forecast_accuracy_pct"]
+        if mean_wape < best_wape:
+            best_name, best_estimator, best_wape = name, clone(estimator), mean_wape
 
-    # A second check tests whether a model trained on earlier dates transfers to later dates.
-    dates = pd.to_datetime(raw["Date"], format="%d/%m/%Y")
-    ordered_indices = dates.sort_values().index.to_numpy()
-    time_cut = int(len(ordered_indices) * 0.8)
-    time_train_idx, time_test_idx = ordered_indices[:time_cut], ordered_indices[time_cut:]
     temporal_model = build_pipeline(clone(best_estimator))
-    temporal_model.fit(x.loc[time_train_idx], y.loc[time_train_idx])
-    temporal_predictions = np.maximum(0, temporal_model.predict(x.loc[time_test_idx]))
-    temporal_metrics = regression_metrics(y.loc[time_test_idx], temporal_predictions)
+    temporal_model.fit(x_development, y_development)
+    temporal_predictions = np.maximum(0, temporal_model.predict(x_test))
+    temporal_metrics = regression_metrics(y_test, temporal_predictions)
     temporal_metrics.update({
-        "train_through": str(dates.loc[time_train_idx[-1]].date()),
-        "test_from": str(dates.loc[time_test_idx[0]].date()),
+        "train_through": str(timestamps.iloc[holdout_start - 1]),
+        "test_from": str(timestamps.iloc[holdout_start]),
+        "test_through": str(timestamps.iloc[-1]),
+        "test_rows": int(len(y_test)),
+        "forecast_horizon_hours": 1,
+        "evaluation_protocol": "rolling one-hour-ahead; previous hour actual demand is supplied for each prediction",
+    })
+    three_hour_metrics = recursive_horizon_metrics(
+        temporal_model, x_test, y, holdout_start, horizon_hours=3
+    )
+    three_hour_metrics.update({
+        "forecast_horizon_hours": 3,
+        "weather_assumption": "weather entered at the start of each three-hour window is held constant",
+        "evaluation_protocol": "recursive three-hour forecast; actual demand seeds each non-overlapping window and predicted demand feeds later hours",
     })
     print(
-        "시간순 확인(앞 80% 학습, 뒤 20% 평가): "
+        "날짜순 최종 평가(앞 80% 학습, 뒤 20%, 다음 1시간 예측): "
         f"WAPE 예측률={temporal_metrics['forecast_accuracy_pct']:.2f}%, "
         f"R²={temporal_metrics['r2']:.4f}, MAE={temporal_metrics['mae']:.1f}, "
         f"RMSE={temporal_metrics['rmse']:.1f}"
     )
+    print(
+        "날짜순 3시간 재귀 평가(창별 날씨 고정): "
+        f"WAPE 예측률={three_hour_metrics['forecast_accuracy_pct']:.2f}%, "
+        f"R²={three_hour_metrics['r2']:.4f}, MAE={three_hour_metrics['mae']:.1f}, "
+        f"RMSE={three_hour_metrics['rmse']:.1f}"
+    )
 
-    # Refit the selected pipeline on all rows for use in the application.
+    # Refit on all rows after the final chronological holdout has been recorded.
     final_model = build_pipeline(clone(best_estimator))
     final_model.fit(x, y)
 
@@ -130,14 +191,16 @@ def main() -> None:
             "model": final_model,
             "model_name": best_name,
             "features": FEATURES,
-            "metrics": results[best_name],
+            "metrics": temporal_metrics,
+            "temporal_cv": results,
             "temporal_metrics": temporal_metrics,
-            "training_start_date": dates.min().date().isoformat(),
-            "training_end_date": dates.max().date().isoformat(),
+            "three_hour_metrics": three_hour_metrics,
+            "training_start_date": timestamps.min().date().isoformat(),
+            "training_end_date": timestamps.max().date().isoformat(),
             "accuracy_definition": "forecast_accuracy_pct = 100 * (1 - WAPE); WAPE = sum(abs(actual - predicted)) / sum(abs(actual))",
             "rubric_threshold_pct": 80,
-            "selection_metric": "forecast_accuracy_pct on fixed random 80/20 comparison split",
-            "evaluation": "random holdout for model comparison; separate chronological holdout for drift check",
+            "selection_metric": "mean WAPE across three expanding-window time-series validation folds in the first 80%",
+            "evaluation": "chronological final 20% rolling one-hour-ahead holdout; previous hour actual demand supplied",
         },
         MODEL_PATH,
     )
@@ -145,11 +208,12 @@ def main() -> None:
         json.dumps(
             {
                 "selected_model": best_name,
-                "random_holdout": results,
-                "temporal_holdout": temporal_metrics,
+                "temporal_cv": results,
+                "chronological_holdout": temporal_metrics,
+                "three_hour_recursive_holdout": three_hour_metrics,
                 "accuracy_definition": "forecast_accuracy_pct = 100 * (1 - WAPE); WAPE = sum(abs(actual - predicted)) / sum(abs(actual))",
                 "rubric_threshold_pct": 80,
-                "selection_metric": "forecast_accuracy_pct on fixed random 80/20 comparison split",
+                "selection_metric": "mean WAPE across three expanding-window time-series validation folds in the first 80%",
             },
             ensure_ascii=False,
             indent=2,

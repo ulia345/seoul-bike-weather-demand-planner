@@ -1,52 +1,76 @@
 {
   "selected_model": "랜덤 포레스트",
-  "random_holdout": {
+  "temporal_cv": {
     "선형 회귀": {
-      "r2": 0.5838516988548196,
-      "mae": 300.7529823093783,
-      "rmse": 416.39719499643286,
-      "wape": 0.42724300475393334,
-      "forecast_accuracy_pct": 57.27569952460667
+      "fold_wape": [
+        0.3376776273732536,
+        0.22534292514807971,
+        0.2566451108955792
+      ],
+      "mean_wape": 0.2732218878056375,
+      "mean_forecast_accuracy_pct": 72.67781121943625
     },
     "결정 트리 기본": {
-      "r2": 0.832064368939745,
-      "mae": 133.53881278538813,
-      "rmse": 264.51795564469245,
-      "wape": 0.18970227057303934,
-      "forecast_accuracy_pct": 81.02977294269607
+      "fold_wape": [
+        0.48564285001225166,
+        0.2522656632022077,
+        0.1932740869175399
+      ],
+      "mean_wape": 0.31039420004399976,
+      "mean_forecast_accuracy_pct": 68.96057999560003
     },
     "결정 트리 조정": {
-      "r2": 0.860356439651212,
-      "mae": 134.07572910913368,
-      "rmse": 241.20937800909334,
-      "wape": 0.1904650019737292,
-      "forecast_accuracy_pct": 80.95349980262708
+      "fold_wape": [
+        0.47156246098710863,
+        0.2573677468564663,
+        0.16697117331678052
+      ],
+      "mean_wape": 0.29863379372011845,
+      "mean_forecast_accuracy_pct": 70.13662062798815
     },
     "랜덤 포레스트": {
-      "r2": 0.9319572527836518,
-      "mae": 93.99799071018293,
-      "rmse": 168.37385376309985,
-      "wape": 0.1335314572227222,
-      "forecast_accuracy_pct": 86.64685427772778
+      "fold_wape": [
+        0.4255086139246622,
+        0.21036923657209755,
+        0.12032338565753416
+      ],
+      "mean_wape": 0.25206707871809797,
+      "mean_forecast_accuracy_pct": 74.7932921281902
     },
     "그래디언트 부스팅": {
-      "r2": 0.7666170894433803,
-      "mae": 202.5802187060916,
-      "rmse": 311.83026092549204,
-      "wape": 0.2877809579113878,
-      "forecast_accuracy_pct": 71.22190420886122
+      "fold_wape": [
+        0.4637198165575146,
+        0.24493238729234568,
+        0.15270731234196072
+      ],
+      "mean_wape": 0.28711983873060704,
+      "mean_forecast_accuracy_pct": 71.2880161269393
     }
   },
-  "temporal_holdout": {
-    "r2": 0.5990946035480103,
-    "mae": 291.6632371236087,
-    "rmse": 388.34419266510486,
-    "wape": 0.3852897446430618,
-    "forecast_accuracy_pct": 61.47102553569381,
-    "train_through": "2018-09-18",
-    "test_from": "2018-09-19"
+  "chronological_holdout": {
+    "r2": 0.9436055414820018,
+    "mae": 90.30110628196626,
+    "rmse": 145.65120416696465,
+    "wape": 0.11928856897936593,
+    "forecast_accuracy_pct": 88.07114310206342,
+    "train_through": "2018-09-18 23:00:00",
+    "test_from": "2018-09-19 00:00:00",
+    "test_through": "2018-11-30 23:00:00",
+    "test_rows": 1752,
+    "forecast_horizon_hours": 1,
+    "evaluation_protocol": "rolling one-hour-ahead; previous hour actual demand is supplied for each prediction"
+  },
+  "three_hour_recursive_holdout": {
+    "r2": 0.8520408516345761,
+    "mae": 146.03924891812812,
+    "rmse": 235.92109507945503,
+    "wape": 0.19291915387911449,
+    "forecast_accuracy_pct": 80.70808461208856,
+    "forecast_horizon_hours": 3,
+    "weather_assumption": "weather entered at the start of each three-hour window is held constant",
+    "evaluation_protocol": "recursive three-hour forecast; actual demand seeds each non-overlapping window and predicted demand feeds later hours"
   },
   "accuracy_definition": "forecast_accuracy_pct = 100 * (1 - WAPE); WAPE = sum(abs(actual - predicted)) / sum(abs(actual))",
   "rubric_threshold_pct": 80,
-  "selection_metric": "forecast_accuracy_pct on fixed random 80/20 comparison split"
+  "selection_metric": "mean WAPE across three expanding-window time-series validation folds in the first 80%"
 }

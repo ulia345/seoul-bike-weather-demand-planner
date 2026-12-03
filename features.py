@@ -9,6 +9,7 @@ import pandas as pd
 
 NUMERIC_FEATURES = [
     "hour",
+    "rental_count_previous_hour",
     "temperature_c",
     "humidity_pct",
     "wind_speed_mps",
@@ -40,11 +41,13 @@ def season_for_month(month: int) -> str:
     return "Autumn"
 
 
-def _derived_row(day: date, hour: int, weather: dict, holiday: str, functioning_day: str) -> dict:
+def _derived_row(day: date, hour: int, weather: dict, holiday: str, functioning_day: str,
+                 rental_count_previous_hour: float) -> dict:
     day_of_year = day.timetuple().tm_yday
     weekday = day.weekday()
     return {
         "hour": hour,
+        "rental_count_previous_hour": rental_count_previous_hour,
         "temperature_c": weather["temperature_c"],
         "humidity_pct": weather["humidity_pct"],
         "wind_speed_mps": weather["wind_speed_mps"],
@@ -87,6 +90,11 @@ def prepare_training_frame(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
         }
     ).copy()
     dates = pd.to_datetime(data["Date"], format="%d/%m/%Y", errors="raise")
+    data["_timestamp"] = dates + pd.to_timedelta(data["hour"], unit="h")
+    data = data.sort_values("_timestamp", kind="stable").copy()
+    data["rental_count_previous_hour"] = data["target"].shift(1)
+    data = data.dropna(subset=["rental_count_previous_hour"])
+    dates = data["_timestamp"]
     data["month_sin"] = dates.dt.month.map(lambda x: math.sin(2 * math.pi * x / 12))
     data["month_cos"] = dates.dt.month.map(lambda x: math.cos(2 * math.pi * x / 12))
     data["dayofyear_sin"] = dates.dt.dayofyear.map(lambda x: math.sin(2 * math.pi * x / 365.25))
@@ -100,6 +108,7 @@ def prepare_training_frame(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     return x, y
 
 
-def make_input_frame(day: date, hour: int, weather: dict, holiday: str, functioning_day: str) -> pd.DataFrame:
-    row = _derived_row(day, hour, weather, holiday, functioning_day)
+def make_input_frame(day: date, hour: int, weather: dict, holiday: str, functioning_day: str,
+                     rental_count_previous_hour: float) -> pd.DataFrame:
+    row = _derived_row(day, hour, weather, holiday, functioning_day, rental_count_previous_hour)
     return pd.DataFrame([{name: row[name] for name in FEATURES}], columns=FEATURES)

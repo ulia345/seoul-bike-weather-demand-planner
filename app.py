@@ -46,9 +46,12 @@ def ask_hour_range() -> tuple[int, int]:
     while True:
         start = ask_integer("비교 시작 시간 (0~23)", 0, 23)
         end = ask_integer("비교 종료 시간 (0~23)", 0, 23)
-        if start <= end:
+        if start > end:
+            print("시작 시간이 종료 시간보다 늦습니다. 올바른 시간 범위를 다시 입력해 주세요.")
+        elif end - start > 2:
+            print("한산 시간 추천은 연속된 최대 3시간까지만 비교할 수 있습니다.")
+        else:
             return start, end
-        print("시작 시간이 종료 시간보다 늦습니다. 올바른 시간 범위를 다시 입력해 주세요.")
 
 
 def ask_date() -> date:
@@ -106,6 +109,10 @@ def ask_calendar_flags() -> tuple[str, str]:
     return holiday, functioning
 
 
+def ask_previous_hour_demand(prompt: str = "직전 1시간의 서울 전체 실제 대여량 (건)") -> int:
+    return ask_integer(prompt, 0, 10000)
+
+
 def show_result(value: float) -> None:
     print(f"예상 대여량: 시간당 약 {value:,.0f}건")
     print("※ 서울 전체 시간별 데이터 기반 추정치이며, 개별 대여소의 자전거 재고를 뜻하지 않습니다.")
@@ -115,31 +122,40 @@ def forecast_one(bundle: dict) -> None:
     day = ask_date()
     warn_if_outside_training_period(day, bundle)
     hour = ask_integer("예측할 시간 (0~23)", 0, 23)
+    previous_count = ask_previous_hour_demand()
     weather = ask_weather()
     holiday, functioning = ask_calendar_flags()
-    show_result(predict_demand(bundle, day, hour, weather, holiday, functioning))
+    show_result(predict_demand(bundle, day, hour, weather, holiday, functioning, previous_count))
 
 
 def recommend_hour(bundle: dict) -> None:
     day = ask_date()
     warn_if_outside_training_period(day, bundle)
     start, end = ask_hour_range()
+    previous_count = ask_previous_hour_demand(
+        "비교 시작 시각 바로 전 1시간의 실제 서울 전체 대여량 (건)"
+    )
     weather = ask_weather()
     holiday, functioning = ask_calendar_flags()
-    ranked = recommend_quiet_hours(bundle, day, start, end, weather, holiday, functioning)
-    print("\n예상 수요가 적은 시간 순서")
+    ranked = recommend_quiet_hours(
+        bundle, day, start, end, weather, holiday, functioning, previous_count
+    )
+    print("\n직전 실제 대여량으로 시작해 다음 시간을 이어 예측한 저수요 순위")
     for hour, value in ranked[: min(5, len(ranked))]:
         print(f"{hour:02d}시: 약 {value:,.0f}건")
-    print("※ 시간대 추천은 전체 시스템의 예상 이용량을 비교합니다.")
+    print("※ 최대 3시간을 재귀적으로 예측합니다. 입력한 한 가지 날씨 조건을 각 시간에 적용합니다.")
 
 
 def weather_impact(bundle: dict) -> None:
     day = ask_date()
     warn_if_outside_training_period(day, bundle)
     hour = ask_integer("예측할 시간 (0~23)", 0, 23)
+    previous_count = ask_previous_hour_demand()
     weather = ask_weather()
     holiday, functioning = ask_calendar_flags()
-    comparison = compare_precipitation(bundle, day, hour, weather, holiday, functioning)
+    comparison = compare_precipitation(
+        bundle, day, hour, weather, holiday, functioning, previous_count
+    )
     normal_count = comparison["dry_estimate"]
     selected_count = comparison["weather_estimate"]
     delta = comparison["difference"]
@@ -152,7 +168,7 @@ def weather_impact(bundle: dict) -> None:
         print("예상 대여량 변화율: 기준 예상 대여량이 0건이어서 계산할 수 없습니다.")
     else:
         print(f"예상 대여량 변화율: {change_pct:+.1f}%")
-    print("※ 실제 관측된 인과 효과가 아니라, 다른 조건을 고정하고 강수량·적설량만 바꿔 비교한 모델 추정입니다.")
+    print("※ 직전 실제 대여량을 고정하고, 다른 조건은 같게 두어 강수량·적설량만 바꾼 다음 1시간 모델 추정입니다.")
 
 
 def main() -> None:
@@ -164,15 +180,23 @@ def main() -> None:
     print("따릉이 기상 기반 수요 플래너")
     print(
         f"사용 모델: {bundle['model_name']} "
-        f"(무작위 평가 WAPE 예측률 {metrics['forecast_accuracy_pct']:.1f}%, R² {metrics['r2']:.3f})"
+        f"(날짜순 다음 1시간 평가 예측률 {metrics['forecast_accuracy_pct']:.2f}%, "
+        f"R² {metrics['r2']:.3f}, MAE {metrics['mae']:.1f}건)"
     )
-    temporal = bundle["temporal_metrics"]
+    cv_result = bundle["temporal_cv"][bundle["model_name"]]
     print(
-        f"시간순 확인 WAPE 예측률: {temporal['forecast_accuracy_pct']:.1f}%, "
-        f"R²: {temporal['r2']:.3f}; 수요 추세가 달라지면 성능이 낮아질 수 있습니다."
+        f"앞선 날짜 구간 3분할 검증 평균 예측률: "
+        f"{cv_result['mean_forecast_accuracy_pct']:.2f}%"
     )
-    print("자료 범위: 2017-12~2018-11의 서울 전체 시간별 대여량")
-    print("날씨는 사용자가 입력합니다. 실시간 예보나 대여소별 재고를 조회하지 않습니다.")
+    three_hour = bundle["three_hour_metrics"]
+    print(
+        f"날짜순 다음 3시간 재귀 평가 예측률: "
+        f"{three_hour['forecast_accuracy_pct']:.2f}% "
+        "(각 3시간 창의 날씨 고정 가정)"
+    )
+    print(f"평가 구간: {metrics['test_from']}부터 {metrics['test_through']}까지, {metrics['test_rows']}건")
+    print("예측은 다음 1시간 기준이며 직전 1시간 실제 서울 전체 대여량이 필요합니다.")
+    print("학습 자료: 2017-12~2018-11 서울 전체 시간별 대여량. 실시간 날씨나 대여소별 재고는 조회하지 않습니다.")
     while True:
         print("\n1. 날짜·시간 수요 예측")
         print("2. 덜 붐빌 시간 찾기")
