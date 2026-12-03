@@ -143,11 +143,16 @@ def weather_impact(bundle: dict) -> None:
     normal_count = comparison["dry_estimate"]
     selected_count = comparison["weather_estimate"]
     delta = comparison["difference"]
+    change_pct = comparison["change_pct"]
     direction = "증가" if delta > 0 else "감소" if delta < 0 else "변화 없음"
     print(f"비·눈이 없는 조건의 예상 대여량: 약 {normal_count:,.0f}건")
     print(f"입력한 날씨 조건의 예상 대여량: 약 {selected_count:,.0f}건")
     print(f"모델 추정 차이: 약 {abs(delta):,.0f}건 {direction}")
-    print("※ 다른 조건은 같다고 두고 강수량·적설량만 바꿔 비교한 모델 추정입니다.")
+    if change_pct is None:
+        print("예상 대여량 변화율: 기준 예상 대여량이 0건이어서 계산할 수 없습니다.")
+    else:
+        print(f"예상 대여량 변화율: {change_pct:+.1f}%")
+    print("※ 실제 관측된 인과 효과가 아니라, 다른 조건을 고정하고 강수량·적설량만 바꿔 비교한 모델 추정입니다.")
 
 
 def main() -> None:
