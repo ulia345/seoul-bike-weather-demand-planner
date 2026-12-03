@@ -11,4 +11,4 @@ def recommend_quiet_hours(bundle: dict, day: date, start_hour: int, end_hour: in
         (hour, predict_demand(bundle, day, hour, weather, holiday, functioning_day))
         for hour in range(start_hour, end_hour + 1)
     ]
-    return sorted(candidates, key=lambda item: item[1])
+    return sorted(candidates, key=lambda item: (item[1], item[0]))

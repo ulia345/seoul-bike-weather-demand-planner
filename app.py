@@ -42,6 +42,15 @@ def ask_integer(prompt: str, low: int, high: int) -> int:
         print(f"{low}~{high} 사이의 정수로 입력해 주세요.")
 
 
+def ask_hour_range() -> tuple[int, int]:
+    while True:
+        start = ask_integer("비교 시작 시간 (0~23)", 0, 23)
+        end = ask_integer("비교 종료 시간 (0~23)", 0, 23)
+        if start <= end:
+            return start, end
+        print("시작 시간이 종료 시간보다 늦습니다. 올바른 시간 범위를 다시 입력해 주세요.")
+
+
 def ask_date() -> date:
     while True:
         raw = input("날짜 (YYYY-MM-DD): ").strip()
@@ -114,8 +123,7 @@ def forecast_one(bundle: dict) -> None:
 def recommend_hour(bundle: dict) -> None:
     day = ask_date()
     warn_if_outside_training_period(day, bundle)
-    start = ask_integer("비교 시작 시간 (0~23)", 0, 23)
-    end = ask_integer(f"비교 종료 시간 ({start}~23)", start, 23)
+    start, end = ask_hour_range()
     weather = ask_weather()
     holiday, functioning = ask_calendar_flags()
     ranked = recommend_quiet_hours(bundle, day, start, end, weather, holiday, functioning)
